@@ -1,0 +1,11 @@
+services:
+  agent:
+    build: .
+    image: sniproxy-nft:latest
+    container_name: sniproxy-nft
+    network_mode: host
+    pid: host
+    restart: always
+    cap_add:
+      - NET_ADMIN
+      - SYS_PTRACE
