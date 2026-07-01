@@ -9,9 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var configURLRe = regexp.MustCompile(`http\+unix://(.+?)/internal/get-config\?token=([^\s\x00]+)`)
 
 // getXrayPort finds the rw-core process in /proc, reads its unix socket
 // config URL, queries the socket, and returns the active vless port.
@@ -39,23 +42,31 @@ func getXrayPort() (int, error) {
 	return 0, fmt.Errorf("rw-core process not found in /proc")
 }
 
-// fetchXrayPort connects to the xray unix socket via /proc/<pid>/root and
-// returns the port of the first vless inbound.
+// fetchXrayPort connects to the xray unix socket and returns the port of the first vless inbound.
 func fetchXrayPort(pid, configURL string) (int, error) {
-	// configURL: http+unix:///run/remnawave-internal-XXX.sock/path?token=YYY
-	s := strings.TrimPrefix(configURL, "http+unix://")
-	idx := strings.Index(s, ".sock")
-	if idx < 0 {
+	m := configURLRe.FindStringSubmatch(configURL)
+	if len(m) != 3 {
 		return 0, fmt.Errorf("unexpected config URL: %s", configURL)
 	}
-	sockPath := "/proc/" + pid + "/root" + s[:idx+5]
-	httpPath := s[idx+5:]
+	sockPart, httpPath := m[1], "/internal/get-config?token="+m[2]
+
+	var sockDial string
+	switch {
+	case strings.HasPrefix(sockPart, "@"):
+		// Linux abstract unix socket (remnawave node v2.8+)
+		sockDial = sockPart
+	case strings.HasPrefix(sockPart, "/"):
+		sockDial = "/proc/" + pid + "/root" + sockPart
+	default:
+		return 0, fmt.Errorf("unexpected config URL: %s", configURL)
+	}
 
 	client := &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return net.Dial("unix", sockPath)
+				var d net.Dialer
+				return d.DialContext(ctx, "unix", sockDial)
 			},
 		},
 	}
