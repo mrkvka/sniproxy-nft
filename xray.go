@@ -9,12 +9,25 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
 
-var configURLRe = regexp.MustCompile(`http\+unix://(.+?)/internal/get-config\?token=([^\s\x00]+)`)
+const configPathPrefix = "/internal/get-config?token="
+
+func parseConfigURL(configURL string) (sockPart, token string, err error) {
+	s := strings.TrimPrefix(configURL, "http+unix://")
+	idx := strings.Index(s, configPathPrefix)
+	if idx < 0 {
+		return "", "", fmt.Errorf("unexpected config URL: %s", configURL)
+	}
+	sockPart = strings.TrimSuffix(s[:idx], ":")
+	token = s[idx+len(configPathPrefix):]
+	if sockPart == "" || token == "" {
+		return "", "", fmt.Errorf("unexpected config URL: %s", configURL)
+	}
+	return sockPart, token, nil
+}
 
 // getXrayPort finds the rw-core process in /proc, reads its unix socket
 // config URL, queries the socket, and returns the active vless port.
@@ -44,11 +57,11 @@ func getXrayPort() (int, error) {
 
 // fetchXrayPort connects to the xray unix socket and returns the port of the first vless inbound.
 func fetchXrayPort(pid, configURL string) (int, error) {
-	m := configURLRe.FindStringSubmatch(configURL)
-	if len(m) != 3 {
-		return 0, fmt.Errorf("unexpected config URL: %s", configURL)
+	sockPart, token, err := parseConfigURL(configURL)
+	if err != nil {
+		return 0, err
 	}
-	sockPart, httpPath := m[1], "/internal/get-config?token="+m[2]
+	httpPath := configPathPrefix + token
 
 	var sockDial string
 	switch {
