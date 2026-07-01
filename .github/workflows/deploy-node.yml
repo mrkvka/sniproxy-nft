@@ -1,0 +1,31 @@
+name: Deploy to node
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy sniproxy-nft
+        env:
+          SSH_KEY: ${{ secrets.NODE_SSH_KEY }}
+          HOST: 158.160.217.110
+        run: |
+          set -euo pipefail
+          install -m 600 /dev/null /tmp/deploy_key
+          printf '%s\n' "$SSH_KEY" > /tmp/deploy_key
+          chmod 600 /tmp/deploy_key
+          ssh -i /tmp/deploy_key -o StrictHostKeyChecking=no -o ConnectTimeout=30 root@"$HOST" '
+            set -e
+            cd /opt/sniproxy-nft
+            git fetch origin main
+            git reset --hard origin/main
+            docker compose build --no-cache
+            docker compose up -d
+            sleep 8
+            docker ps --format "table {{.Names}}\t{{.Status}}"
+            docker logs sniproxy-nft --tail 15
+            nft list table inet sniproxy 2>/dev/null || true
+          '
+          rm -f /tmp/deploy_key
