@@ -9,7 +9,3 @@ services:
     cap_add:
       - NET_ADMIN
       - SYS_PTRACE
-    volumes:
-      - /usr/sbin/nft:/usr/sbin/nft:ro
-      - /lib/x86_64-linux-gnu:/lib/x86_64-linux-gnu:ro
-      - /lib64/ld-linux-x86-64.so.2:/lib64/ld-linux-x86-64.so.2:ro
